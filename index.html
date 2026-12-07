@@ -41,6 +41,10 @@ input[type=text],input[type=number],select{width:100%;min-height:44px;padding:8p
 #modal p{margin:0 0 18px;color:var(--mute)}
 #modal .acts{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
 .btn.danger{background:var(--bad);color:#fff}
+#err{position:fixed;left:10px;right:10px;top:10px;z-index:60;background:#3a1418;border:1px solid var(--bad);border-radius:12px;padding:14px 16px;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+#err b{display:block;margin-bottom:4px}
+#err code{word-break:break-all;color:#ffd0d0}
+#err .acts{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap}
 .chip{background:rgba(15,23,32,.85);padding:6px 12px;border-radius:999px;font-weight:600;font-size:14px}
 #mapWrap{position:absolute;right:12px;bottom:12px;width:min(420px,46vw);height:min(320px,44vh);z-index:6;border-radius:12px;overflow:hidden;box-shadow:0 8px 30px rgba(0,0,0,.5);transition:width .2s,height .2s;background:var(--panel);display:flex;flex-direction:column}
 #mapWrap.big{width:min(760px,70vw);height:min(560px,70vh)}
@@ -107,7 +111,7 @@ input[type=text],input[type=number],select{width:100%;min-height:44px;padding:8p
 
   <label for="key">Chave da API Google Maps</label>
   <input id="key" type="text" placeholder="AIza…" autocomplete="off">
-  <div class="small">Fica guardada só neste navegador.</div>
+  <div class="small" id="keyInfo">Fica guardada só neste navegador.</div>
 
   <label for="zone">Zona do desafio</label>
   <select id="zone"><option value="world">🌍 Mundo (todos os países com cobertura)</option></select>
@@ -169,6 +173,12 @@ input[type=text],input[type=number],select{width:100%;min-height:44px;padding:8p
   </div></div>
 </section>
 
+<div id="err" class="hidden" role="alert">
+  <b id="errTitle"></b>
+  <div id="errText"></div>
+  <div class="acts"><button class="btn ghost" id="errClose">Fechar</button></div>
+</div>
+
 <div id="modal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="mTitle">
   <div class="box">
     <h3 id="mTitle">Cancelar o jogo?</h3>
@@ -217,6 +227,42 @@ let state = null;        // jogo atual
 let gmapsLoaded = false, sv, pano, map, guessMarker, truthMarker, line;
 
 $('key').value = store.get('wg_key') || '';
+// Mostrar tamanho e últimos caracteres da chave, para comparar com a consola Google
+const cleanKey = () => $('key').value.replace(/\s+/g, '');
+function showKeyInfo() {
+  const k = cleanKey();
+  $('keyInfo').textContent = k ? `Fica guardada só neste navegador · ${k.length} caracteres · termina em …${k.slice(-4)}` + (k.length !== 39 ? ' ⚠ uma chave Google tem normalmente 39 caracteres' : '') : 'Fica guardada só neste navegador.';
+}
+$('key').addEventListener('input', showKeyInfo); showKeyInfo();
+
+// Erros do Google Maps visíveis no ecrã (útil no telemóvel, onde não há consola)
+const MAP_ERRORS = {
+  RefererNotAllowedMapError:'Este endereço não está autorizado nas restrições da chave. Junta o URL indicado abaixo às restrições de sites da chave (ou o navegador não enviou o endereço do site).',
+  InvalidKeyMapError:'A chave é inválida. Volta a copiá-la da consola Google Cloud e cola-a outra vez.',
+  MissingKeyMapError:'Não foi indicada nenhuma chave.',
+  ApiNotActivatedMapError:'A Maps JavaScript API não está ativa no projeto desta chave.',
+  BillingNotEnabledMapError:'A faturação não está ativa no projeto desta chave.',
+  ApiTargetBlockedMapError:'As restrições de API da chave não permitem a Maps JavaScript API.',
+  ExpiredKeyMapError:'A chave expirou ou foi apagada.',
+  DeletedApiProjectMapError:'O projeto desta chave foi apagado.'
+};
+function showErr(title, html) {
+  $('errTitle').textContent = title; $('errText').innerHTML = html; $('err').classList.remove('hidden');
+}
+$('errClose').onclick = () => $('err').classList.add('hidden');
+const esc = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const origErr = console.error.bind(console);
+console.error = (...args) => {
+  origErr(...args);
+  const msg = args.map(a => typeof a === 'string' ? a : (a && a.message) || '').join(' ');
+  const m = msg.match(/([A-Za-z]+MapError)/);
+  if (!m) return;
+  const url = (msg.match(/authorized:\s*(\S+)/) || [])[1];
+  showErr(`Google Maps: ${m[1]}`,
+    esc(MAP_ERRORS[m[1]] || 'Erro na chave ou no projeto Google.') +
+    (url ? `<br>URL a autorizar: <code>${esc(url)}</code>` : '') +
+    `<br><span class="small">Chave usada: ${cleanKey().length} caracteres, termina em …${esc(cleanKey().slice(-4))}</span>`);
+};
 $('zone').value = 'world';
 
 // ---------- Fronteiras ----------
@@ -319,7 +365,10 @@ function loadGoogle(key) {
   return new Promise((res, rej) => {
     if (gmapsLoaded) return res();
     window.__wgInit = () => { gmapsLoaded = true; res(); };
-    window.gm_authFailure = () => { $('status').textContent = 'A chave foi recusada pelo Google (verifica restrições e APIs ativas).'; };
+    window.gm_authFailure = () => {
+      $('status').textContent = 'A chave foi recusada pelo Google (verifica restrições e APIs ativas).';
+      if ($('err').classList.contains('hidden')) showErr('Google Maps recusou a chave', 'Vê o código de erro acima, se aparecer. Confirma a chave, as restrições de sites e a faturação.');
+    };
     const s = document.createElement('script');
     s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&loading=async&callback=__wgInit`;
     s.onerror = () => rej(new Error('load'));
@@ -348,7 +397,7 @@ function initMaps() {
 
 // ---------- Fluxo do jogo ----------
 $('start').onclick = async () => {
-  const key = $('key').value.trim();
+  const key = cleanKey(); $('key').value = key;
   if (!key) { $('status').textContent = 'Indica a chave da API.'; return; }
   store.set('wg_key', key); store.set('wg_zone', $('zone').value);
   $('status').textContent = 'A ligar ao Google Maps…';
