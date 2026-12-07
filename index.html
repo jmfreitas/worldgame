@@ -107,7 +107,7 @@ input[type=text],input[type=number],select{width:100%;min-height:44px;padding:8p
 
 <section id="setup">
   <h1>World Game</h1>
-  <p>Descobre onde estás a partir do Street View. <span class="small">· versão 2026-12-07e</span></p>
+  <p>Descobre onde estás a partir do Street View. <span class="small">· versão 2026-12-07f</span></p>
 
   <label for="key">Chave da API Google Maps</label>
   <input id="key" type="text" placeholder="AIza…" autocomplete="off">
@@ -123,6 +123,10 @@ input[type=text],input[type=number],select{width:100%;min-height:44px;padding:8p
 
   <div style="margin-top:24px"><button id="start" class="btn" disabled>A carregar fronteiras…</button></div>
   <div id="status"></div>
+  <details id="diag" style="margin-top:24px"><summary class="small" style="cursor:pointer">🛠 Diagnóstico (mensagens do Google Maps)</summary>
+    <pre id="diagLog" class="small" style="white-space:pre-wrap;word-break:break-all;background:var(--panel);padding:10px;border-radius:10px;max-height:50vh;overflow:auto">Sem mensagens.</pre>
+    <button class="btn ghost" id="diagCopy" style="margin-top:8px">Copiar</button>
+  </details>
 </section>
 
 <section id="game" class="hidden">
@@ -251,10 +255,25 @@ function showErr(title, html) {
 }
 $('errClose').onclick = () => $('err').classList.add('hidden');
 const esc = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Registo de diagnóstico: tudo o que o Google Maps escreve na consola + erros da página
+const diag = [];
+function logDiag(kind, msg) {
+  diag.push(`[${new Date().toLocaleTimeString('pt-PT')}] ${kind}: ${msg}`);
+  $('diagLog').textContent = diag.join('\n\n');
+}
+logDiag('info', `URL: ${location.href} · UA: ${navigator.userAgent}`);
+window.addEventListener('error', e => logDiag('erro JS', `${e.message} (${e.filename || ''}:${e.lineno || ''})`));
+$('diagCopy').onclick = () => { try { navigator.clipboard.writeText(diag.join('\n\n')); $('diagCopy').textContent = 'Copiado'; } catch (e) {} };
+const argText = args => args.map(a => typeof a === 'string' ? a : (a && a.message) || (() => { try { return JSON.stringify(a); } catch (e) { return String(a); } })()).join(' ');
+for (const lvl of ['warn', 'info', 'log']) {
+  const orig = console[lvl].bind(console);
+  console[lvl] = (...args) => { orig(...args); const t = argText(args); if (/google|maps/i.test(t)) logDiag(lvl, t); };
+}
 const origErr = console.error.bind(console);
 console.error = (...args) => {
   origErr(...args);
-  const msg = args.map(a => typeof a === 'string' ? a : (a && a.message) || '').join(' ');
+  const msg = argText(args);
+  logDiag('error', msg);
   const m = msg.match(/([A-Za-z]+MapError)/);
   if (!m) return;
   const url = (msg.match(/authorized:\s*(\S+)/) || [])[1];
@@ -366,6 +385,7 @@ function loadGoogle(key) {
     if (gmapsLoaded) return res();
     window.__wgInit = () => { gmapsLoaded = true; res(); };
     window.gm_authFailure = () => {
+      logDiag('gm_authFailure', 'O Google recusou a chave');
       $('status').textContent = 'A chave foi recusada pelo Google (verifica restrições e APIs ativas).';
       if ($('err').classList.contains('hidden')) showErr('Google Maps recusou a chave', 'Vê o código de erro acima, se aparecer. Confirma a chave, as restrições de sites e a faturação.');
     };
@@ -399,6 +419,7 @@ function initMaps() {
 $('start').onclick = async () => {
   const key = cleanKey(); $('key').value = key;
   if (!key) { $('status').textContent = 'Indica a chave da API.'; return; }
+  logDiag('info', `Chave: ${key.length} caracteres, termina em …${key.slice(-4)}`);
   store.set('wg_key', key); store.set('wg_zone', $('zone').value);
   $('status').textContent = 'A ligar ao Google Maps…';
   try { await loadGoogle(key); } catch (e) { $('status').textContent = 'Falhou o carregamento do Google Maps.'; return; }
@@ -444,6 +465,7 @@ async function nextRound() {
   if (me !== state || me.phase === 'cancelled') return;     // jogo cancelado entretanto
   $('loading').classList.add('hidden');
   if (!spot) { $('loading').textContent = 'Não encontrei Street View nesta zona. Tenta outra.'; $('loading').classList.remove('hidden'); return; }
+  logDiag('info', `Ronda com panorama ${spot.pano} (${spot.region.name})`);
   state.n++; state.cur = spot; state.used.add(spot.pano);
   pano.setPano(spot.pano); pano.setPov({heading:Math.random()*360, pitch:0}); pano.setZoom(0); pano.setVisible(true);
   $('hRound').textContent = `Ronda ${state.n}/${state.total}`;
