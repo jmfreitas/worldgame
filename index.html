@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>World Game</title>
+<style>
+:root{--bg:#0f1720;--panel:#16212c;--ink:#eef3f7;--mute:#9fb0bf;--acc:#ffb547;--ok:#4cc38a;--bad:#ff6b6b}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+button,select,input{font:inherit;color:inherit}
+.btn{min-height:44px;padding:0 18px;border:0;border-radius:10px;background:var(--acc);color:#1a1200;font-weight:700;cursor:pointer}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.ghost{background:#24323f;color:var(--ink)}
+.hidden{display:none!important}
+/* Setup */
+#setup{max-width:520px;margin:0 auto;padding:32px 20px}
+#setup h1{font-size:40px;line-height:1.05;margin:0 0 6px}
+#setup p{color:var(--mute);margin:0 0 24px}
+label{display:block;font-weight:600;margin:18px 0 6px}
+input[type=text],input[type=number],select{width:100%;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid #2c3d4d;background:var(--panel);font-size:16px}
+.row{display:flex;gap:10px;align-items:center}
+.row input[type=checkbox]{width:22px;height:22px}
+.small{font-size:13px;color:var(--mute);margin-top:6px}
+#status{margin-top:16px;color:var(--mute);min-height:24px}
+/* Game */
+#game{position:fixed;inset:0}
+#pano{position:absolute;inset:0}
+#hud{position:absolute;top:10px;left:10px;display:flex;gap:8px;z-index:5;flex-wrap:wrap}
+.chip{background:rgba(15,23,32,.85);padding:6px 12px;border-radius:999px;font-weight:600;font-size:14px}
+#mapWrap{position:absolute;right:12px;bottom:12px;width:min(420px,46vw);height:min(320px,44vh);z-index:6;border-radius:12px;overflow:hidden;box-shadow:0 8px 30px rgba(0,0,0,.5);transition:width .2s,height .2s;background:var(--panel);display:flex;flex-direction:column}
+#mapWrap.big{width:min(760px,70vw);height:min(560px,70vh)}
+#map{flex:1}
+#mapBar{display:flex;gap:8px;padding:8px;background:var(--panel)}
+#mapBar .btn{flex:1}
+#mapToggle{display:none}
+#loading{position:absolute;inset:0;display:grid;place-items:center;background:rgba(15,23,32,.85);z-index:20;font-weight:600}
+/* Result */
+#result{position:absolute;left:0;right:0;bottom:0;z-index:10;background:var(--panel);padding:16px 20px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+#result .big{font-size:28px;font-weight:800}
+#result a{color:var(--acc)}
+#final{position:absolute;inset:0;z-index:30;background:var(--bg);overflow:auto;padding:32px 20px}
+#final .inner{max-width:560px;margin:0 auto}
+#final table{width:100%;border-collapse:collapse;margin:16px 0}
+#final td{padding:8px 4px;border-bottom:1px solid #2c3d4d}
+#final td.n{text-align:right;white-space:nowrap}
+@media (max-width:700px){
+  #mapWrap{left:0;right:0;bottom:0;width:100%!important;height:52vh!important;border-radius:12px 12px 0 0}
+  #mapWrap.closed{height:60px!important}
+  #mapWrap.closed #map{display:none}
+  #mapToggle{display:inline-block}
+  #bigToggle{display:none}
+}
+</style>
+</head>
+<body>
+
+<section id="setup">
+  <h1>World Game</h1>
+  <p>Descobre onde estás a partir do Street View.</p>
+
+  <label for="key">Chave da API Google Maps</label>
+  <input id="key" type="text" placeholder="AIza…" autocomplete="off">
+  <div class="small">Fica guardada só neste navegador.</div>
+
+  <label for="zone">Zona do desafio</label>
+  <select id="zone"><option value="world">🌍 Mundo (países com cobertura)</option></select>
+
+  <label for="rounds">Rondas</label>
+  <input id="rounds" type="number" min="1" max="20" value="5">
+
+  <label class="row"><input id="move" type="checkbox" checked> Permitir andar no Street View</label>
+
+  <div style="margin-top:24px"><button id="start" class="btn" disabled>A carregar fronteiras…</button></div>
+  <div id="status"></div>
+</section>
+
+<section id="game" class="hidden">
+  <div id="pano"></div>
+  <div id="hud">
+    <span class="chip" id="hRound"></span>
+    <span class="chip" id="hScore"></span>
+    <span class="chip" id="hZone"></span>
+    <button class="btn ghost" id="backStart" style="min-height:34px;padding:0 12px;font-size:14px">↺ Início</button>
+  </div>
+  <div id="mapWrap">
+    <div id="map"></div>
+    <div id="mapBar">
+      <button class="btn ghost" id="mapToggle">Mapa</button>
+      <button class="btn ghost" id="bigToggle">⤢</button>
+      <button class="btn" id="guess" disabled>Adivinhar</button>
+    </div>
+  </div>
+  <div id="result" class="hidden">
+    <div>
+      <div class="big" id="rPts"></div>
+      <div id="rDist"></div>
+      <div class="small" id="rWhere"></div>
+    </div>
+    <button class="btn" id="next">Próxima ronda</button>
+  </div>
+  <div id="loading" class="hidden">A procurar local…</div>
+  <div id="final" class="hidden"><div class="inner">
+    <h1 id="fTotal"></h1>
+    <table id="fTable"></table>
+    <button class="btn" id="again">Jogar outra vez</button>
+    <button class="btn ghost" id="toSetup">Mudar zona</button>
+  </div></div>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/d3@7.8.5/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<script>
+{
+// Países com boa cobertura Street View (ISO 3166 numérico, como no world-atlas)
+const COUNTRIES = {
+  "620":"Portugal","724":"Espanha","250":"França","380":"Itália","276":"Alemanha","826":"Reino Unido","372":"Irlanda",
+  "056":"Bélgica","528":"Países Baixos","442":"Luxemburgo","756":"Suíça","040":"Áustria","208":"Dinamarca","578":"Noruega",
+  "752":"Suécia","246":"Finlândia","352":"Islândia","616":"Polónia","203":"Chéquia","703":"Eslováquia","348":"Hungria",
+  "705":"Eslovénia","191":"Croácia","688":"Sérvia","499":"Montenegro","008":"Albânia","807":"Macedónia do Norte",
+  "100":"Bulgária","642":"Roménia","300":"Grécia","792":"Turquia","233":"Estónia","428":"Letónia","440":"Lituânia",
+  "804":"Ucrânia","643":"Rússia","840":"Estados Unidos","124":"Canadá","484":"México","320":"Guatemala","076":"Brasil",
+  "032":"Argentina","152":"Chile","858":"Uruguai","604":"Peru","170":"Colômbia","218":"Equador","068":"Bolívia",
+  "710":"África do Sul","072":"Botsuana","426":"Lesoto","748":"Essuatíni","404":"Quénia","800":"Uganda","288":"Gana",
+  "686":"Senegal","566":"Nigéria","788":"Tunísia","376":"Israel","400":"Jordânia","784":"Emirados Árabes Unidos",
+  "356":"Índia","050":"Bangladesh","144":"Sri Lanka","764":"Tailândia","116":"Camboja","458":"Malásia","360":"Indonésia",
+  "608":"Filipinas","392":"Japão","410":"Coreia do Sul","158":"Taiwan","496":"Mongólia","417":"Quirguistão",
+  "398":"Cazaquistão","036":"Austrália","554":"Nova Zelândia"
+};
+const R_EARTH = 6371; // km
+const $ = id => document.getElementById(id);
+const store = {get:k=>{try{return localStorage.getItem(k)}catch(e){return null}}, set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+
+let regions = {};        // id -> {name, parts:[{feature, area, bounds}], area, diagKm}
+let state = null;        // jogo atual
+let gmapsLoaded = false, sv, pano, map, guessMarker, truthMarker, line;
+
+$('key').value = store.get('wg_key') || '';
+$('zone').value = 'world';
+
+// ---------- Fronteiras ----------
+fetch('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json')
+  .then(r => r.json())
+  .then(topo => {
+    const feats = topojson.feature(topo, topo.objects.countries).features;
+    for (const f of feats) {
+      const id = String(f.id).padStart(3,'0');
+      if (!COUNTRIES[id]) continue;
+      const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+      const parts = polys.map(c => {
+        const feature = {type:'Feature', geometry:{type:'Polygon', coordinates:c}};
+        return {feature, area:d3.geoArea(feature), bounds:d3.geoBounds(feature)};
+      }).filter(p => p.area > 1e-7);
+      const area = d3.sum(parts, p => p.area);
+      const b = d3.geoBounds(f);
+      const diagKm = Math.max(50, d3.geoDistance(b[0], b[1]) * R_EARTH);
+      regions[id] = {id, name:COUNTRIES[id], parts, area, diagKm};
+    }
+    const opts = Object.values(regions).sort((a,b)=>a.name.localeCompare(b.name,'pt'))
+      .map(r => `<option value="${r.id}">${r.name}</option>`).join('');
+    $('zone').insertAdjacentHTML('beforeend', opts);
+    const lastZone = store.get('wg_zone'); if (lastZone && (lastZone==='world'||regions[lastZone])) $('zone').value = lastZone;
+    $('start').disabled = false; $('start').textContent = 'Começar';
+  })
+  .catch(() => { $('status').textContent = 'Não consegui carregar as fronteiras dos países. Verifica a ligação.'; });
+
+// ---------- Algoritmo de escolha de local ----------
+function pickWeighted(items, w) {
+  const tot = d3.sum(items, w); let r = Math.random() * tot;
+  for (const it of items) { r -= w(it); if (r <= 0) return it; }
+  return items[items.length-1];
+}
+// Ponto aleatório uniforme (por área) dentro de um país
+function randomPointIn(region) {
+  const part = pickWeighted(region.parts, p => p.area);
+  let [[x0,y0],[x1,y1]] = part.bounds;
+  if (x1 < x0) x1 += 360;                          // atravessa o antimeridiano
+  const z0 = Math.sin(y0*Math.PI/180), z1 = Math.sin(y1*Math.PI/180);
+  for (let i = 0; i < 3000; i++) {
+    let lon = x0 + Math.random()*(x1-x0); if (lon > 180) lon -= 360;
+    const lat = Math.asin(z0 + Math.random()*(z1-z0)) * 180/Math.PI;
+    if (d3.geoContains(part.feature, [lon,lat])) return [lon,lat];
+  }
+  return null;
+}
+function inRegion(region, lon, lat) { return region.parts.some(p => d3.geoContains(p.feature, [lon,lat])); }
+
+function getPanorama(lat, lng, radius) {
+  const req = {location:{lat,lng}, radius, preference:google.maps.StreetViewPreference.NEAREST};
+  if (google.maps.StreetViewSource.GOOGLE) req.sources = [google.maps.StreetViewSource.GOOGLE];
+  else req.source = google.maps.StreetViewSource.OUTDOOR;
+  return new Promise(res => sv.getPanorama(req, (data, status) => res(status === 'OK' ? data : null)));
+}
+
+async function findSpot() {
+  for (let attempt = 0; attempt < 60; attempt++) {
+    // Mundo: escolhe país com peso √área (evita que Rússia/Canadá dominem)
+    const region = state.zone === 'world' ? pickWeighted(Object.values(regions), r => Math.sqrt(r.area)) : regions[state.zone];
+    const pt = randomPointIn(region); if (!pt) continue;
+    const radius = Math.round(Math.min(50000, Math.max(1000, region.diagKm * 1000 / 25)));
+    const data = await getPanorama(pt[1], pt[0], radius);
+    if (!data) continue;
+    const ll = data.location.latLng, lat = ll.lat(), lng = ll.lng();
+    if (!/google/i.test(data.copyright || '')) continue;      // só imagens oficiais Google
+    if (!inRegion(region, lng, lat)) continue;               // não fugir para o país vizinho
+    if (state.used.has(data.location.pano)) continue;
+    if (state.rounds.some(r => d3.geoDistance([r.lng,r.lat],[lng,lat])*R_EARTH < 5)) continue;
+    return {pano:data.location.pano, lat, lng, region};
+  }
+  return null;
+}
+
+// ---------- Pontuação ----------
+function score(distKm, zone) {
+  const D = zone === 'world' ? 14916 : regions[zone].diagKm;   // escala tipo GeoGuessr
+  return Math.round(5000 * Math.exp(-10 * distKm / D));
+}
+const fmtKm = km => km < 1 ? `${Math.round(km*1000)} m` : km < 100 ? `${km.toFixed(1)} km` : `${Math.round(km).toLocaleString('pt-PT')} km`;
+
+// ---------- Google Maps ----------
+function loadGoogle(key) {
+  return new Promise((res, rej) => {
+    if (gmapsLoaded) return res();
+    window.__wgInit = () => { gmapsLoaded = true; res(); };
+    window.gm_authFailure = () => { $('status').textContent = 'A chave foi recusada pelo Google (verifica restrições e APIs ativas).'; };
+    const s = document.createElement('script');
+    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&loading=async&callback=__wgInit`;
+    s.onerror = () => rej(new Error('load'));
+    document.head.appendChild(s);
+  });
+}
+function initMaps() {
+  if (sv) return;
+  sv = new google.maps.StreetViewService();
+  pano = new google.maps.StreetViewPanorama($('pano'), {
+    addressControl:false, showRoadLabels:false, fullscreenControl:false, motionTracking:false,
+    motionTrackingControl:false, enableCloseButton:false, zoomControl:true, panControl:true
+  });
+  map = new google.maps.Map($('map'), {
+    center:{lat:20,lng:0}, zoom:1, disableDefaultUI:true, zoomControl:true, clickableIcons:false,
+    draggableCursor:'crosshair', gestureHandling:'greedy'
+  });
+  map.addListener('click', e => {
+    if (!state || state.phase !== 'guess') return;
+    if (!guessMarker) guessMarker = new google.maps.Marker({map, label:{text:'?', color:'#000', fontWeight:'700'}});
+    guessMarker.setPosition(e.latLng); guessMarker.setMap(map);
+    $('guess').disabled = false;
+  });
+}
+
+// ---------- Fluxo do jogo ----------
+$('start').onclick = async () => {
+  const key = $('key').value.trim();
+  if (!key) { $('status').textContent = 'Indica a chave da API.'; return; }
+  store.set('wg_key', key); store.set('wg_zone', $('zone').value);
+  $('status').textContent = 'A ligar ao Google Maps…';
+  try { await loadGoogle(key); } catch (e) { $('status').textContent = 'Falhou o carregamento do Google Maps.'; return; }
+  initMaps();
+  newGame();
+};
+function newGame() {
+  const zone = $('zone').value;
+  state = {zone, total:+$('rounds').value || 5, n:0, score:0, rounds:[], used:new Set(), allowMove:$('move').checked};
+  $('setup').classList.add('hidden'); $('game').classList.remove('hidden'); $('final').classList.add('hidden');
+  $('hZone').textContent = zone === 'world' ? 'Mundo' : regions[zone].name;
+  pano.setOptions({linksControl:state.allowMove, clickToGo:state.allowMove, scrollwheel:true});
+  nextRound();
+}
+function resetMapView() {
+  if (state.zone === 'world') { map.setCenter({lat:20,lng:0}); map.setZoom(1); return; }
+  const b = new google.maps.LatLngBounds();
+  for (const p of regions[state.zone].parts) { const [[x0,y0],[x1,y1]] = p.bounds; b.extend({lat:y0,lng:x0}); b.extend({lat:y1,lng:x1}); }
+  map.fitBounds(b);
+}
+async function nextRound() {
+  if (state.n >= state.total) return showFinal();
+  state.phase = 'loading';
+  $('result').classList.add('hidden'); $('mapWrap').classList.remove('hidden', 'closed');
+  [guessMarker, truthMarker, line].forEach(o => o && o.setMap(null));
+  $('guess').disabled = true; $('loading').classList.remove('hidden');
+  const spot = await findSpot();
+  $('loading').classList.add('hidden');
+  if (!spot) { $('loading').textContent = 'Não encontrei Street View nesta zona. Tenta outra.'; $('loading').classList.remove('hidden'); return; }
+  state.n++; state.cur = spot; state.used.add(spot.pano);
+  pano.setPano(spot.pano); pano.setPov({heading:Math.random()*360, pitch:0}); pano.setZoom(0); pano.setVisible(true);
+  resetMapView();
+  $('hRound').textContent = `Ronda ${state.n}/${state.total}`;
+  $('hScore').textContent = `${state.score.toLocaleString('pt-PT')} pts`;
+  state.phase = 'guess';
+}
+$('backStart').onclick = () => { if (state && state.cur) pano.setPano(state.cur.pano); };
+$('guess').onclick = () => {
+  if (!guessMarker || state.phase !== 'guess') return;
+  state.phase = 'result';
+  const g = guessMarker.getPosition(), c = state.cur;
+  const km = d3.geoDistance([g.lng(), g.lat()], [c.lng, c.lat]) * R_EARTH;
+  const pts = score(km, state.zone);
+  state.score += pts;
+  state.rounds.push({lat:c.lat, lng:c.lng, km, pts, country:c.region.name});
+  truthMarker = new google.maps.Marker({map, position:{lat:c.lat,lng:c.lng}, label:{text:'✓', color:'#000', fontWeight:'700'}});
+  line = new google.maps.Polyline({map, path:[g, {lat:c.lat,lng:c.lng}], geodesic:true, strokeColor:'#ffb547', strokeWeight:3});
+  const b = new google.maps.LatLngBounds(); b.extend(g); b.extend({lat:c.lat,lng:c.lng}); map.fitBounds(b, 60);
+  $('mapWrap').classList.add('big'); $('mapWrap').classList.remove('closed');
+  $('rPts').textContent = `${pts.toLocaleString('pt-PT')} pontos`;
+  $('rDist').textContent = `A ${fmtKm(km)} do local certo`;
+  $('rWhere').innerHTML = '';
+  const a = document.createElement('a');
+  a.href = `https://www.google.com/maps/@?api=1&map_action=pano&pano=${encodeURIComponent(c.pano)}&viewpoint=${c.lat},${c.lng}`;
+  a.target = '_blank'; a.rel = 'noopener'; a.textContent = `${c.region.name} · abrir no Google Maps`;
+  $('rWhere').appendChild(a);
+  $('next').textContent = state.n >= state.total ? 'Ver resultado' : 'Próxima ronda';
+  $('result').classList.remove('hidden'); $('hScore').textContent = `${state.score.toLocaleString('pt-PT')} pts`;
+};
+$('next').onclick = () => { $('mapWrap').classList.remove('big'); nextRound(); };
+$('bigToggle').onclick = () => $('mapWrap').classList.toggle('big');
+$('mapToggle').onclick = () => $('mapWrap').classList.toggle('closed');
+function showFinal() {
+  const max = state.total * 5000;
+  $('fTotal').textContent = `${state.score.toLocaleString('pt-PT')} / ${max.toLocaleString('pt-PT')} pontos`;
+  const t = $('fTable'); t.innerHTML = '';
+  state.rounds.forEach((r, i) => {
+    const tr = t.insertRow();
+    tr.insertCell().textContent = `${i+1}. ${r.country}`;
+    const d = tr.insertCell(); d.className = 'n'; d.textContent = fmtKm(r.km);
+    const p = tr.insertCell(); p.className = 'n'; p.textContent = r.pts.toLocaleString('pt-PT');
+  });
+  $('final').classList.remove('hidden');
+}
+$('again').onclick = () => newGame();
+$('toSetup').onclick = () => { $('game').classList.add('hidden'); $('setup').classList.remove('hidden'); $('status').textContent = ''; };
+}
+</script>
+</body>
+</html>
