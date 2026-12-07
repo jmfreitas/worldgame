@@ -44,6 +44,25 @@ input[type=text],input[type=number],select{width:100%;min-height:44px;padding:8p
 #final table{width:100%;border-collapse:collapse;margin:16px 0}
 #final td{padding:8px 4px;border-bottom:1px solid #2c3d4d}
 #final td.n{text-align:right;white-space:nowrap}
+#final td.miss{color:var(--bad)}
+#final tr.go{cursor:pointer}
+#final tr.go:hover td{background:#16212c}
+#fMap{height:min(400px,55vh);border-radius:12px;margin:18px 0 8px;background:var(--panel)}
+.legend{display:flex;gap:18px;justify-content:center;font-size:14px;color:var(--mute)}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px;border:2px solid #0f1720}
+.chip.warn{background:var(--bad);color:#fff}
+.chip.warn.blink{animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:.55}}
+/* Estrelas */
+.scorecard{text-align:center;padding:12px 0 8px}
+.scorecard h2{margin:0 0 14px;font-size:18px;color:var(--mute);font-weight:600}
+.stars{position:relative;display:inline-block;font-size:clamp(44px,13vw,72px);line-height:1;letter-spacing:.06em;white-space:nowrap}
+.stars .base{color:#2c3d4d}
+.stars .fill{position:absolute;left:0;top:0;width:0;overflow:hidden;color:#ffc61a;text-shadow:0 0 18px rgba(255,198,26,.45)}
+.bignum{font-size:clamp(40px,11vw,60px);font-weight:800;line-height:1.05;margin-top:14px;font-variant-numeric:tabular-nums}
+.bignum small{font-size:.4em;color:var(--mute);font-weight:600}
+.pct{color:var(--mute);margin-top:4px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media (max-width:700px){
   #mapWrap{left:0;right:0;bottom:0;width:100%!important;height:52vh!important;border-radius:12px 12px 0 0}
   #mapWrap.closed{height:60px!important}
@@ -79,6 +98,7 @@ input[type=text],input[type=number],select{width:100%;min-height:44px;padding:8p
   <div id="pano"></div>
   <div id="hud">
     <span class="chip" id="hRound"></span>
+    <span class="chip" id="hTime">⏱ 2:30</span>
     <span class="chip" id="hScore"></span>
     <span class="chip" id="hZone"></span>
     <button class="btn ghost" id="backStart" style="min-height:34px;padding:0 12px;font-size:14px">↺ Início</button>
@@ -101,8 +121,16 @@ input[type=text],input[type=number],select{width:100%;min-height:44px;padding:8p
   </div>
   <div id="loading" class="hidden">A procurar local…</div>
   <div id="final" class="hidden"><div class="inner">
-    <h1 id="fTotal"></h1>
+    <div class="scorecard">
+      <h2 id="fZone">Resultado final</h2>
+      <div class="stars" aria-hidden="true"><span class="base">★★★★★</span><span class="fill" id="fStars">★★★★★</span></div>
+      <div class="bignum"><span id="fNum">0</span> <small>/ <span id="fMax"></span></small></div>
+      <div class="pct" id="fPct"></div>
+    </div>
+    <div id="fMap"></div>
+    <div class="legend"><span><i class="dot" style="background:#4cc38a"></i>Local certo</span><span><i class="dot" style="background:#ffc61a"></i>O teu palpite</span></div>
     <table id="fTable"></table>
+    <div class="small" style="text-align:center;margin-bottom:16px">Toca numa ronda para a ver no mapa.</div>
     <button class="btn" id="again">Jogar outra vez</button>
     <button class="btn ghost" id="toSetup">Mudar zona</button>
   </div></div>
@@ -287,22 +315,52 @@ async function nextRound() {
   $('hRound').textContent = `Ronda ${state.n}/${state.total}`;
   $('hScore').textContent = `${state.score.toLocaleString('pt-PT')} pts`;
   state.phase = 'guess';
+  startTimer();
+}
+
+// ---------- Temporizador ----------
+const ROUND_SECONDS = 150; // 2:30
+let timerId = null;
+function stopTimer() { if (timerId) { clearInterval(timerId); timerId = null; } }
+function renderTimer(left) {
+  const m = Math.floor(left / 60), s = String(left % 60).padStart(2, '0');
+  const el = $('hTime');
+  el.textContent = `⏱ ${m}:${s}`;
+  el.classList.toggle('warn', left <= 30);
+  el.classList.toggle('blink', left <= 10);
+}
+function startTimer() {
+  stopTimer();
+  const end = Date.now() + ROUND_SECONDS * 1000;
+  renderTimer(ROUND_SECONDS);
+  timerId = setInterval(() => {
+    const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+    renderTimer(left);
+    if (left === 0) { stopTimer(); finishRound(true); }
+  }, 250);
 }
 $('backStart').onclick = () => { if (state && state.cur) pano.setPano(state.cur.pano); };
-$('guess').onclick = () => {
-  if (!guessMarker || state.phase !== 'guess') return;
+$('guess').onclick = () => { if (guessMarker && guessMarker.getMap()) finishRound(false); };
+function finishRound(timedOut) {
+  if (state.phase !== 'guess') return;
   state.phase = 'result';
-  const g = guessMarker.getPosition(), c = state.cur;
-  const km = d3.geoDistance([g.lng(), g.lat()], [c.lng, c.lat]) * R_EARTH;
-  const pts = score(km, state.zone);
+  stopTimer();
+  const c = state.cur, truth = {lat:c.lat, lng:c.lng};
+  // Se o tempo acabar com um palpite marcado, conta esse palpite
+  const g = guessMarker && guessMarker.getMap() ? guessMarker.getPosition() : null;
+  const km = g ? d3.geoDistance([g.lng(), g.lat()], [c.lng, c.lat]) * R_EARTH : null;
+  const pts = g ? score(km, state.zone) : 0;
   state.score += pts;
-  state.rounds.push({lat:c.lat, lng:c.lng, km, pts, country:c.region.name});
-  truthMarker = new google.maps.Marker({map, position:{lat:c.lat,lng:c.lng}, label:{text:'✓', color:'#000', fontWeight:'700'}});
-  line = new google.maps.Polyline({map, path:[g, {lat:c.lat,lng:c.lng}], geodesic:true, strokeColor:'#ffb547', strokeWeight:3});
-  const b = new google.maps.LatLngBounds(); b.extend(g); b.extend({lat:c.lat,lng:c.lng}); map.fitBounds(b, 60);
+  state.rounds.push({lat:c.lat, lng:c.lng, km, pts, country:c.region.name, glat:g ? g.lat() : null, glng:g ? g.lng() : null});
+  truthMarker = new google.maps.Marker({map, position:truth, label:{text:'✓', color:'#000', fontWeight:'700'}});
+  if (g) {
+    line = new google.maps.Polyline({map, path:[g, truth], geodesic:true, strokeColor:'#ffb547', strokeWeight:3});
+    const b = new google.maps.LatLngBounds(); b.extend(g); b.extend(truth); map.fitBounds(b, 60);
+  } else { map.setCenter(truth); map.setZoom(state.zone === 'world' ? 3 : 6); }
+  $('guess').disabled = true;
   $('mapWrap').classList.add('big'); $('mapWrap').classList.remove('closed');
   $('rPts').textContent = `${pts.toLocaleString('pt-PT')} pontos`;
-  $('rDist').textContent = `A ${fmtKm(km)} do local certo`;
+  $('rDist').textContent = g ? `${timedOut ? 'Tempo esgotado — ' : ''}A ${fmtKm(km)} do local certo` : 'Tempo esgotado sem palpite';
   $('rWhere').innerHTML = '';
   const a = document.createElement('a');
   a.href = `https://www.google.com/maps/@?api=1&map_action=pano&pano=${encodeURIComponent(c.pano)}&viewpoint=${c.lat},${c.lng}`;
@@ -315,16 +373,66 @@ $('next').onclick = () => { $('mapWrap').classList.remove('big'); nextRound(); }
 $('bigToggle').onclick = () => $('mapWrap').classList.toggle('big');
 $('mapToggle').onclick = () => $('mapWrap').classList.toggle('closed');
 function showFinal() {
-  const max = state.total * 5000;
-  $('fTotal').textContent = `${state.score.toLocaleString('pt-PT')} / ${max.toLocaleString('pt-PT')} pontos`;
+  stopTimer();
+  const max = state.total * 5000, final = state.score, frac = max ? final / max : 0;
+  $('fZone').textContent = `Resultado final · ${state.zone === 'world' ? 'Mundo' : regions[state.zone].name}`;
+  $('fMax').textContent = max.toLocaleString('pt-PT');
   const t = $('fTable'); t.innerHTML = '';
   state.rounds.forEach((r, i) => {
     const tr = t.insertRow();
     tr.insertCell().textContent = `${i+1}. ${r.country}`;
-    const d = tr.insertCell(); d.className = 'n'; d.textContent = fmtKm(r.km);
+    const d = tr.insertCell(); d.className = 'n' + (r.km == null ? ' miss' : ''); d.textContent = r.km == null ? 'sem palpite' : fmtKm(r.km);
     const p = tr.insertCell(); p.className = 'n'; p.textContent = r.pts.toLocaleString('pt-PT');
+    tr.className = 'go';
+    tr.onclick = () => focusRound(r);
   });
   $('final').classList.remove('hidden');
+  drawFinalMap();
+  // Animação: estrelas enchem e o número sobe de 0 até à pontuação final
+  const stars = $('fStars'), num = $('fNum'), pct = $('fPct');
+  const setAt = k => {
+    stars.style.width = `${(frac * k * 100).toFixed(2)}%`;
+    num.textContent = Math.round(final * k).toLocaleString('pt-PT');
+    pct.textContent = `${(frac * k * 5).toFixed(1).replace('.', ',')} de 5 estrelas · ${Math.round(frac * k * 100)}%`;
+  };
+  const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduce) return setAt(1);
+  const dur = 2200, t0 = performance.now();
+  setAt(0);
+  const step = now => {
+    const x = Math.min(1, (now - t0) / dur), k = 1 - Math.pow(1 - x, 3); // ease-out
+    setAt(k);
+    if (x < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+// ---------- Mapa do resumo final ----------
+let fMap = null, fOverlays = [];
+const pin = (color, n) => ({
+  icon:{path:google.maps.SymbolPath.CIRCLE, scale:11, fillColor:color, fillOpacity:1, strokeColor:'#0f1720', strokeWeight:2},
+  label:{text:String(n), color:'#0f1720', fontWeight:'700', fontSize:'12px'}
+});
+function drawFinalMap() {
+  if (!fMap) fMap = new google.maps.Map($('fMap'), {center:{lat:20,lng:0}, zoom:1, disableDefaultUI:true, zoomControl:true, clickableIcons:false, gestureHandling:'cooperative'});
+  fOverlays.forEach(o => o.setMap(null)); fOverlays = [];
+  const b = new google.maps.LatLngBounds();
+  state.rounds.forEach((r, i) => {
+    const truth = {lat:r.lat, lng:r.lng}; b.extend(truth);
+    fOverlays.push(new google.maps.Marker({map:fMap, position:truth, title:`Ronda ${i+1}: ${r.country}`, zIndex:2, ...pin('#4cc38a', i+1)}));
+    if (r.glat != null) {
+      const guess = {lat:r.glat, lng:r.glng}; b.extend(guess);
+      fOverlays.push(new google.maps.Marker({map:fMap, position:guess, title:`Palpite ${i+1}: ${fmtKm(r.km)}`, zIndex:1, ...pin('#ffc61a', i+1)}));
+      fOverlays.push(new google.maps.Polyline({map:fMap, path:[guess, truth], geodesic:true, strokeColor:'#ffc61a', strokeOpacity:.8, strokeWeight:2}));
+    }
+  });
+  // esperar que o contentor fique visível antes de ajustar o enquadramento
+  setTimeout(() => { if (state.rounds.length === 1 && state.rounds[0].glat == null) { fMap.setCenter(b.getCenter()); fMap.setZoom(5); } else fMap.fitBounds(b, 40); }, 50);
+}
+function focusRound(r) {
+  const b = new google.maps.LatLngBounds(); b.extend({lat:r.lat, lng:r.lng});
+  if (r.glat != null) { b.extend({lat:r.glat, lng:r.glng}); fMap.fitBounds(b, 60); }
+  else { fMap.setCenter({lat:r.lat, lng:r.lng}); fMap.setZoom(8); }
+  $('fMap').scrollIntoView({behavior:'smooth', block:'center'});
 }
 $('again').onclick = () => newGame();
 $('toSetup').onclick = () => { $('game').classList.add('hidden'); $('setup').classList.remove('hidden'); $('status').textContent = ''; };
