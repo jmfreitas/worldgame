@@ -26,14 +26,27 @@ input[type=text],input[type=number],select{width:100%;min-height:44px;padding:8p
 /* Game */
 #game{position:fixed;inset:0}
 #pano{position:absolute;inset:0}
-#hud{position:absolute;top:10px;left:10px;display:flex;gap:8px;z-index:5;flex-wrap:wrap}
+#hud{position:absolute;top:10px;left:10px;right:10px;display:flex;gap:8px;z-index:25;align-items:flex-start;justify-content:space-between;pointer-events:none}
+#hud>*{pointer-events:auto}
+.hudL,.hudR{display:flex;gap:8px;flex-wrap:wrap}
+.hbtn{min-height:34px;padding:0 12px;font-size:14px;border-radius:999px;background:rgba(15,23,32,.85);color:var(--ink);border:0;font-weight:600;cursor:pointer}
+.hbtn.exit{background:rgba(120,30,30,.9)}
+#mapFab{position:absolute;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:7;min-height:52px;padding:0 20px;border-radius:999px;border:0;background:var(--acc);color:#1a1200;font-weight:800;font-size:16px;box-shadow:0 6px 24px rgba(0,0,0,.5);cursor:pointer}
+#mapFab.has{background:var(--ok)}
+#game.res #mapBar{display:none}
+/* Diálogo */
+#modal{position:fixed;inset:0;z-index:50;background:rgba(5,10,15,.7);display:grid;place-items:center;padding:20px}
+#modal .box{background:var(--panel);border-radius:14px;padding:22px;max-width:380px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+#modal h3{margin:0 0 6px;font-size:20px}
+#modal p{margin:0 0 18px;color:var(--mute)}
+#modal .acts{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+.btn.danger{background:var(--bad);color:#fff}
 .chip{background:rgba(15,23,32,.85);padding:6px 12px;border-radius:999px;font-weight:600;font-size:14px}
 #mapWrap{position:absolute;right:12px;bottom:12px;width:min(420px,46vw);height:min(320px,44vh);z-index:6;border-radius:12px;overflow:hidden;box-shadow:0 8px 30px rgba(0,0,0,.5);transition:width .2s,height .2s;background:var(--panel);display:flex;flex-direction:column}
 #mapWrap.big{width:min(760px,70vw);height:min(560px,70vh)}
 #map{flex:1}
 #mapBar{display:flex;gap:8px;padding:8px;background:var(--panel)}
 #mapBar .btn{flex:1}
-#mapToggle{display:none}
 #loading{position:absolute;inset:0;display:grid;place-items:center;background:rgba(15,23,32,.85);z-index:20;font-weight:600}
 /* Result */
 #result{position:absolute;left:0;right:0;bottom:0;z-index:10;background:var(--panel);padding:16px 20px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;justify-content:space-between}
@@ -64,11 +77,25 @@ input[type=text],input[type=number],select{width:100%;min-height:44px;padding:8p
 .pct{color:var(--mute);margin-top:4px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media (max-width:700px){
-  #mapWrap{left:0;right:0;bottom:0;width:100%!important;height:52vh!important;border-radius:12px 12px 0 0}
-  #mapWrap.closed{height:60px!important}
-  #mapWrap.closed #map{display:none}
-  #mapToggle{display:inline-block}
+  #hud{top:6px;left:6px;right:6px;gap:6px}
+  .hudL,.hudR{gap:6px}
+  .chip,.hbtn{font-size:13px;padding:4px 10px;min-height:32px;display:inline-flex;align-items:center}
+  #hZone{display:none}
+  #mapWrap,#mapWrap.big{left:0;right:0;bottom:0;width:100%;height:62dvh;border-radius:14px 14px 0 0}
+  #game.res #mapWrap{top:56px;height:auto}
   #bigToggle{display:none}
+  #result{padding:12px 14px calc(12px + env(safe-area-inset-bottom));gap:10px}
+  #result .big{font-size:22px}
+  #result .btn{flex:1 1 100%}
+  #final{padding:20px 14px}
+  #fMap{height:48dvh}
+  #setup{padding:22px 16px}
+  #setup h1{font-size:34px}
+}
+@media (max-height:500px) and (orientation:landscape){
+  #mapWrap,#mapWrap.big{left:auto;right:0;top:0;bottom:0;width:min(55vw,520px);height:auto;border-radius:14px 0 0 14px}
+  #game.res #mapWrap{top:0}
+  #result{left:auto;width:min(55vw,520px);right:0}
 }
 </style>
 </head>
@@ -83,7 +110,7 @@ input[type=text],input[type=number],select{width:100%;min-height:44px;padding:8p
   <div class="small">Fica guardada só neste navegador.</div>
 
   <label for="zone">Zona do desafio</label>
-  <select id="zone"><option value="world">🌍 Mundo (países com cobertura)</option></select>
+  <select id="zone"><option value="world">🌍 Mundo (todos os países com cobertura)</option></select>
 
   <label for="rounds">Rondas</label>
   <input id="rounds" type="number" min="1" max="20" value="5">
@@ -97,16 +124,22 @@ input[type=text],input[type=number],select{width:100%;min-height:44px;padding:8p
 <section id="game" class="hidden">
   <div id="pano"></div>
   <div id="hud">
-    <span class="chip" id="hRound"></span>
-    <span class="chip" id="hTime">⏱ 2:30</span>
-    <span class="chip" id="hScore"></span>
-    <span class="chip" id="hZone"></span>
-    <button class="btn ghost" id="backStart" style="min-height:34px;padding:0 12px;font-size:14px">↺ Início</button>
+    <div class="hudL">
+      <span class="chip" id="hRound"></span>
+      <span class="chip" id="hTime">⏱ 2:30</span>
+      <span class="chip" id="hScore"></span>
+      <span class="chip" id="hZone"></span>
+    </div>
+    <div class="hudR">
+      <button class="hbtn" id="backStart" title="Voltar ao ponto de partida">↺</button>
+      <button class="hbtn exit" id="exitBtn" title="Cancelar jogo">✕ Sair</button>
+    </div>
   </div>
+  <button id="mapFab" class="hidden">🗺 Mapa</button>
   <div id="mapWrap">
     <div id="map"></div>
     <div id="mapBar">
-      <button class="btn ghost" id="mapToggle">Mapa</button>
+      <button class="btn ghost" id="mapHide" title="Esconder mapa (M)">Esconder</button>
       <button class="btn ghost" id="bigToggle">⤢</button>
       <button class="btn" id="guess" disabled>Adivinhar</button>
     </div>
@@ -136,6 +169,17 @@ input[type=text],input[type=number],select{width:100%;min-height:44px;padding:8p
   </div></div>
 </section>
 
+<div id="modal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+  <div class="box">
+    <h3 id="mTitle">Cancelar o jogo?</h3>
+    <p>Perdes a pontuação desta partida e voltas à página inicial.</p>
+    <div class="acts">
+      <button class="btn ghost" id="mNo">Continuar a jogar</button>
+      <button class="btn danger" id="mYes">Sair do jogo</button>
+    </div>
+  </div>
+</div>
+
 <script src="https://cdn.jsdelivr.net/npm/d3@7.8.5/dist/d3.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
 <script>
@@ -154,6 +198,15 @@ const COUNTRIES = {
   "356":"Índia","050":"Bangladesh","144":"Sri Lanka","764":"Tailândia","116":"Camboja","458":"Malásia","360":"Indonésia",
   "608":"Filipinas","392":"Japão","410":"Coreia do Sul","158":"Taiwan","496":"Mongólia","417":"Quirguistão",
   "398":"Cazaquistão","036":"Austrália","554":"Nova Zelândia"
+};
+// Continentes: países (ids acima), escala de pontuação D (km) e enquadramento do mapa [[oeste,sul],[este,norte]]
+const CONTINENTS = {
+  eu:{name:'Europa', D:5000, bounds:[[-25,34],[45,71]], ids:['620','724','250','380','276','826','372','056','528','442','756','040','208','578','752','246','352','616','203','703','348','705','191','688','499','008','807','100','642','300','792','233','428','440','804','643']},
+  as:{name:'Ásia', D:10000, bounds:[[25,-11],[150,55]], ids:['376','400','784','356','050','144','764','116','458','360','608','392','410','158','496','417','398']},
+  na:{name:'América do Norte e Central', D:8000, bounds:[[-170,13],[-50,72]], ids:['840','124','484','320']},
+  sa:{name:'América do Sul', D:7000, bounds:[[-82,-56],[-34,13]], ids:['076','032','152','858','604','170','218','068']},
+  af:{name:'África', D:8000, bounds:[[-20,-35],[52,38]], ids:['710','072','426','748','404','800','288','686','566','788']},
+  oc:{name:'Oceânia', D:6000, bounds:[[110,-48],[180,-9]], ids:['036','554']}
 };
 const R_EARTH = 6371; // km
 const $ = id => document.getElementById(id);
@@ -182,15 +235,31 @@ fetch('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json')
       const area = d3.sum(parts, p => p.area);
       const b = d3.geoBounds(f);
       const diagKm = Math.max(50, d3.geoDistance(b[0], b[1]) * R_EARTH);
-      regions[id] = {id, name:COUNTRIES[id], parts, area, diagKm};
+      regions[id] = {id, name:COUNTRIES[id], parts, area, diagKm, bounds:b};
     }
+    const conts = Object.entries(CONTINENTS).map(([k,c]) => {
+      const n = c.ids.filter(id => regions[id]).length;
+      return n ? `<option value="c-${k}">${c.name} (${n} países)</option>` : '';
+    }).join('');
     const opts = Object.values(regions).sort((a,b)=>a.name.localeCompare(b.name,'pt'))
       .map(r => `<option value="${r.id}">${r.name}</option>`).join('');
-    $('zone').insertAdjacentHTML('beforeend', opts);
-    const lastZone = store.get('wg_zone'); if (lastZone && (lastZone==='world'||regions[lastZone])) $('zone').value = lastZone;
+    $('zone').insertAdjacentHTML('beforeend', `<optgroup label="Continentes">${conts}</optgroup><optgroup label="Países">${opts}</optgroup>`);
+    const lastZone = store.get('wg_zone');
+    if (lastZone && [...$('zone').options].some(o => o.value === lastZone)) $('zone').value = lastZone;
     $('start').disabled = false; $('start').textContent = 'Começar';
   })
   .catch(() => { $('status').textContent = 'Não consegui carregar as fronteiras dos países. Verifica a ligação.'; });
+
+// ---------- Zonas (mundo / continente / país) ----------
+function resolveZone(zone) {
+  if (zone === 'world') return {name:'Mundo', pool:Object.values(regions), D:14916, bounds:null};
+  if (zone.startsWith('c-')) {
+    const c = CONTINENTS[zone.slice(2)];
+    return {name:c.name, pool:c.ids.map(id => regions[id]).filter(Boolean), D:c.D, bounds:c.bounds};
+  }
+  const r = regions[zone];
+  return {name:r.name, pool:[r], D:r.diagKm, bounds:r.bounds};
+}
 
 // ---------- Algoritmo de escolha de local ----------
 function pickWeighted(items, w) {
@@ -222,8 +291,9 @@ function getPanorama(lat, lng, radius) {
 
 async function findSpot() {
   for (let attempt = 0; attempt < 60; attempt++) {
-    // Mundo: escolhe país com peso √área (evita que Rússia/Canadá dominem)
-    const region = state.zone === 'world' ? pickWeighted(Object.values(regions), r => Math.sqrt(r.area)) : regions[state.zone];
+    // Mundo/continente: escolhe país com peso √área (evita que Rússia/Canadá dominem)
+    const pool = state.Z.pool;
+    const region = pool.length > 1 ? pickWeighted(pool, r => Math.sqrt(r.area)) : pool[0];
     const pt = randomPointIn(region); if (!pt) continue;
     const radius = Math.round(Math.min(50000, Math.max(1000, region.diagKm * 1000 / 25)));
     const data = await getPanorama(pt[1], pt[0], radius);
@@ -239,9 +309,8 @@ async function findSpot() {
 }
 
 // ---------- Pontuação ----------
-function score(distKm, zone) {
-  const D = zone === 'world' ? 14916 : regions[zone].diagKm;   // escala tipo GeoGuessr
-  return Math.round(5000 * Math.exp(-10 * distKm / D));
+function score(distKm) {
+  return Math.round(5000 * Math.exp(-10 * distKm / state.Z.D));   // escala tipo GeoGuessr
 }
 const fmtKm = km => km < 1 ? `${Math.round(km*1000)} m` : km < 100 ? `${km.toFixed(1)} km` : `${Math.round(km).toLocaleString('pt-PT')} km`;
 
@@ -262,7 +331,7 @@ function initMaps() {
   sv = new google.maps.StreetViewService();
   pano = new google.maps.StreetViewPanorama($('pano'), {
     addressControl:false, showRoadLabels:false, fullscreenControl:false, motionTracking:false,
-    motionTrackingControl:false, enableCloseButton:false, zoomControl:true, panControl:true
+    motionTrackingControl:false, enableCloseButton:false, zoomControl:!isSmall(), panControl:!isSmall()
   });
   map = new google.maps.Map($('map'), {
     center:{lat:20,lng:0}, zoom:1, disableDefaultUI:true, zoomControl:true, clickableIcons:false,
@@ -273,6 +342,7 @@ function initMaps() {
     if (!guessMarker) guessMarker = new google.maps.Marker({map, label:{text:'?', color:'#000', fontWeight:'700'}});
     guessMarker.setPosition(e.latLng); guessMarker.setMap(map);
     $('guess').disabled = false;
+    $('mapFab').classList.add('has'); $('mapFab').textContent = '🗺 Mapa · palpite marcado';
   });
 }
 
@@ -286,35 +356,51 @@ $('start').onclick = async () => {
   initMaps();
   newGame();
 };
+const isSmall = () => window.matchMedia('(max-width:700px), (max-height:500px)').matches;
+let mapPref = null; // true = mapa visível; no móvel começa escondido
+function setMapVisible(v, remember) {
+  if (remember) mapPref = v;
+  $('mapWrap').classList.toggle('hidden', !v);
+  $('mapFab').classList.toggle('hidden', v || !state || state.phase !== 'guess');
+  if (v && state && state.phase === 'guess' && !state.fitted) requestAnimationFrame(resetMapView);
+}
 function newGame() {
   const zone = $('zone').value;
-  state = {zone, total:+$('rounds').value || 5, n:0, score:0, rounds:[], used:new Set(), allowMove:$('move').checked};
+  state = {zone, Z:resolveZone(zone), total:Math.min(20, Math.max(1, +$('rounds').value || 5)), n:0, score:0, rounds:[], used:new Set(), allowMove:$('move').checked};
+  if (mapPref === null) mapPref = !isSmall();
   $('setup').classList.add('hidden'); $('game').classList.remove('hidden'); $('final').classList.add('hidden');
-  $('hZone').textContent = zone === 'world' ? 'Mundo' : regions[zone].name;
+  $('hZone').textContent = state.Z.name;
   pano.setOptions({linksControl:state.allowMove, clickToGo:state.allowMove, scrollwheel:true});
   nextRound();
 }
 function resetMapView() {
-  if (state.zone === 'world') { map.setCenter({lat:20,lng:0}); map.setZoom(1); return; }
-  const b = new google.maps.LatLngBounds();
-  for (const p of regions[state.zone].parts) { const [[x0,y0],[x1,y1]] = p.bounds; b.extend({lat:y0,lng:x0}); b.extend({lat:y1,lng:x1}); }
-  map.fitBounds(b);
+  if (!state || $('mapWrap').classList.contains('hidden')) return;   // só enquadrar com o mapa visível
+  state.fitted = true;
+  const bb = state.Z.bounds;
+  if (!bb) { map.setCenter({lat:20,lng:0}); map.setZoom(1); return; }
+  const [[w,s],[e,n]] = bb;
+  map.fitBounds(new google.maps.LatLngBounds({lat:s,lng:w}, {lat:n,lng:e}), 10);
 }
 async function nextRound() {
-  if (state.n >= state.total) return showFinal();
-  state.phase = 'loading';
-  $('result').classList.add('hidden'); $('mapWrap').classList.remove('hidden', 'closed');
+  const me = state;
+  if (me.n >= me.total) return showFinal();
+  me.phase = 'loading'; me.fitted = false;
+  $('game').classList.remove('res');
+  $('result').classList.add('hidden'); $('mapWrap').classList.remove('big'); $('mapWrap').style.bottom = '';
+  $('mapFab').classList.remove('has'); $('mapFab').textContent = '🗺 Mapa';
+  setMapVisible(false);
   [guessMarker, truthMarker, line].forEach(o => o && o.setMap(null));
-  $('guess').disabled = true; $('loading').classList.remove('hidden');
+  $('guess').disabled = true; $('loading').textContent = 'A procurar local…'; $('loading').classList.remove('hidden');
   const spot = await findSpot();
+  if (me !== state || me.phase === 'cancelled') return;     // jogo cancelado entretanto
   $('loading').classList.add('hidden');
   if (!spot) { $('loading').textContent = 'Não encontrei Street View nesta zona. Tenta outra.'; $('loading').classList.remove('hidden'); return; }
   state.n++; state.cur = spot; state.used.add(spot.pano);
   pano.setPano(spot.pano); pano.setPov({heading:Math.random()*360, pitch:0}); pano.setZoom(0); pano.setVisible(true);
-  resetMapView();
   $('hRound').textContent = `Ronda ${state.n}/${state.total}`;
   $('hScore').textContent = `${state.score.toLocaleString('pt-PT')} pts`;
   state.phase = 'guess';
+  setMapVisible(mapPref);
   startTimer();
 }
 
@@ -349,16 +435,17 @@ function finishRound(timedOut) {
   // Se o tempo acabar com um palpite marcado, conta esse palpite
   const g = guessMarker && guessMarker.getMap() ? guessMarker.getPosition() : null;
   const km = g ? d3.geoDistance([g.lng(), g.lat()], [c.lng, c.lat]) * R_EARTH : null;
-  const pts = g ? score(km, state.zone) : 0;
+  const pts = g ? score(km) : 0;
   state.score += pts;
   state.rounds.push({lat:c.lat, lng:c.lng, km, pts, country:c.region.name, glat:g ? g.lat() : null, glng:g ? g.lng() : null});
   truthMarker = new google.maps.Marker({map, position:truth, label:{text:'✓', color:'#000', fontWeight:'700'}});
   if (g) {
     line = new google.maps.Polyline({map, path:[g, truth], geodesic:true, strokeColor:'#ffb547', strokeWeight:3});
     const b = new google.maps.LatLngBounds(); b.extend(g); b.extend(truth); map.fitBounds(b, 60);
-  } else { map.setCenter(truth); map.setZoom(state.zone === 'world' ? 3 : 6); }
+  } else { map.setCenter(truth); map.setZoom(state.zone === 'world' || state.zone.startsWith('c-') ? 3 : 6); }
   $('guess').disabled = true;
-  $('mapWrap').classList.add('big'); $('mapWrap').classList.remove('closed');
+  $('game').classList.add('res');
+  setMapVisible(true); $('mapWrap').classList.add('big');
   $('rPts').textContent = `${pts.toLocaleString('pt-PT')} pontos`;
   $('rDist').textContent = g ? `${timedOut ? 'Tempo esgotado — ' : ''}A ${fmtKm(km)} do local certo` : 'Tempo esgotado sem palpite';
   $('rWhere').innerHTML = '';
@@ -367,15 +454,36 @@ function finishRound(timedOut) {
   a.target = '_blank'; a.rel = 'noopener'; a.textContent = `${c.region.name} · abrir no Google Maps`;
   $('rWhere').appendChild(a);
   $('next').textContent = state.n >= state.total ? 'Ver resultado' : 'Próxima ronda';
-  $('result').classList.remove('hidden'); $('hScore').textContent = `${state.score.toLocaleString('pt-PT')} pts`;
+  $('result').classList.remove('hidden');
+  $('mapWrap').style.bottom = `${$('result').offsetHeight + (isSmall() ? 0 : 12)}px`;
+  $('hScore').textContent = `${state.score.toLocaleString('pt-PT')} pts`;
 };
-$('next').onclick = () => { $('mapWrap').classList.remove('big'); nextRound(); };
+$('next').onclick = () => nextRound();
 $('bigToggle').onclick = () => $('mapWrap').classList.toggle('big');
-$('mapToggle').onclick = () => $('mapWrap').classList.toggle('closed');
+$('mapHide').onclick = () => setMapVisible(false, true);
+$('mapFab').onclick = () => setMapVisible(true, true);
+// Cancelar jogo (com confirmação)
+const openModal = () => { $('modal').classList.remove('hidden'); $('mNo').focus(); };
+const closeModal = () => $('modal').classList.add('hidden');
+$('exitBtn').onclick = openModal;
+$('mNo').onclick = closeModal;
+$('modal').onclick = e => { if (e.target === $('modal')) closeModal(); };
+$('mYes').onclick = () => {
+  closeModal(); stopTimer();
+  if (state) state.phase = 'cancelled';
+  $('loading').classList.add('hidden'); $('final').classList.add('hidden');
+  $('game').classList.add('hidden'); $('setup').classList.remove('hidden'); $('status').textContent = '';
+};
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('modal').classList.contains('hidden')) return closeModal();
+  if (!state || state.phase !== 'guess' || /INPUT|SELECT/.test(e.target.tagName)) return;
+  if (e.key === 'm' || e.key === 'M') setMapVisible($('mapWrap').classList.contains('hidden'), true);
+  if (e.key === 'Enter' && guessMarker && guessMarker.getMap()) finishRound(false);
+});
 function showFinal() {
   stopTimer();
   const max = state.total * 5000, final = state.score, frac = max ? final / max : 0;
-  $('fZone').textContent = `Resultado final · ${state.zone === 'world' ? 'Mundo' : regions[state.zone].name}`;
+  $('fZone').textContent = `Resultado final · ${state.Z.name}`;
   $('fMax').textContent = max.toLocaleString('pt-PT');
   const t = $('fTable'); t.innerHTML = '';
   state.rounds.forEach((r, i) => {
