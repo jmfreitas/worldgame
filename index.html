@@ -41,6 +41,18 @@ input[type=text],input[type=number],select{width:100%;min-height:44px;padding:8p
 #modal p{margin:0 0 18px;color:var(--mute)}
 #modal .acts{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
 .btn.danger{background:var(--bad);color:#fff}
+/* Recordes */
+.top{margin-top:10px;background:var(--panel);border-radius:12px;padding:12px 14px}
+.top h4{margin:0 0 8px;font-size:15px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.top ol{list-style:none;margin:0;padding:0}
+.top li{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:baseline;padding:6px 0;border-top:1px solid #2c3d4d}
+.top li:first-child{border-top:0}
+.top li.new{color:var(--acc)}
+.top .pc{font-weight:800;font-variant-numeric:tabular-nums}
+.top .meta{font-size:13px;color:var(--mute)}
+.top .empty{color:var(--mute);font-size:14px}
+.linkbtn{background:none;border:0;color:var(--mute);font-size:13px;text-decoration:underline;cursor:pointer;padding:4px}
+.record{font-size:22px;font-weight:800;color:var(--acc);margin-top:10px}
 #err{position:fixed;left:10px;right:10px;top:10px;z-index:60;background:#3a1418;border:1px solid var(--bad);border-radius:12px;padding:14px 16px;box-shadow:0 10px 40px rgba(0,0,0,.6)}
 #err b{display:block;margin-bottom:4px}
 #err code{word-break:break-all;color:#ffd0d0}
@@ -107,7 +119,7 @@ input[type=text],input[type=number],select{width:100%;min-height:44px;padding:8p
 
 <section id="setup">
   <h1>World Game</h1>
-  <p>Descobre onde estás a partir do Street View. <span class="small">· versão 2026-12-07g</span></p>
+  <p>Descobre onde estás a partir do Street View. <span class="small">· versão 2026-12-08a</span></p>
 
   <label for="key">Chave da API Google Maps</label>
   <input id="key" type="text" placeholder="AIza…" autocomplete="off">
@@ -115,6 +127,8 @@ input[type=text],input[type=number],select{width:100%;min-height:44px;padding:8p
 
   <label for="zone">Zona do desafio</label>
   <select id="zone"><option value="world">🌍 Mundo (todos os países com cobertura)</option></select>
+
+  <div class="top" id="topSetup"></div>
 
   <label for="rounds">Rondas</label>
   <input id="rounds" type="number" min="1" max="20" value="5">
@@ -167,7 +181,9 @@ input[type=text],input[type=number],select{width:100%;min-height:44px;padding:8p
       <div class="stars" aria-hidden="true"><span class="base">★★★★★</span><span class="fill" id="fStars">★★★★★</span></div>
       <div class="bignum"><span id="fNum">0</span> <small>/ <span id="fMax"></span></small></div>
       <div class="pct" id="fPct"></div>
+      <div class="record hidden" id="fRecord"></div>
     </div>
+    <div class="top" id="topFinal"></div>
     <div id="fMap"></div>
     <div class="legend"><span><i class="dot" style="background:#4cc38a"></i>Local certo</span><span><i class="dot" style="background:#ffc61a"></i>O teu palpite</span></div>
     <table id="fTable"></table>
@@ -185,11 +201,11 @@ input[type=text],input[type=number],select{width:100%;min-height:44px;padding:8p
 
 <div id="modal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="mTitle">
   <div class="box">
-    <h3 id="mTitle">Cancelar o jogo?</h3>
-    <p>Perdes a pontuação desta partida e voltas à página inicial.</p>
+    <h3 id="mTitle"></h3>
+    <p id="mText"></p>
     <div class="acts">
-      <button class="btn ghost" id="mNo">Continuar a jogar</button>
-      <button class="btn danger" id="mYes">Sair do jogo</button>
+      <button class="btn ghost" id="mNo"></button>
+      <button class="btn danger" id="mYes"></button>
     </div>
   </div>
 </div>
@@ -313,6 +329,7 @@ fetch('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json')
     const lastZone = store.get('wg_zone');
     if (lastZone && [...$('zone').options].some(o => o.value === lastZone)) $('zone').value = lastZone;
     $('start').disabled = false; $('start').textContent = 'Começar';
+    renderTop($('topSetup'), $('zone').value, null, true);
   })
   .catch(() => { $('status').textContent = 'Não consegui carregar as fronteiras dos países. Verifica a ligação.'; });
 
@@ -472,7 +489,7 @@ async function nextRound() {
   $('hRound').textContent = `Ronda ${state.n}/${state.total}`;
   $('hScore').textContent = `${state.score.toLocaleString('pt-PT')} pts`;
   state.phase = 'guess';
-  setMapVisible(mapPref);
+  setMapVisible(false);   // cada ronda começa com o mapa escondido
   startTimer();
 }
 
@@ -535,17 +552,24 @@ $('bigToggle').onclick = () => $('mapWrap').classList.toggle('big');
 $('mapHide').onclick = () => setMapVisible(false, true);
 $('mapFab').onclick = () => setMapVisible(true, true);
 // Cancelar jogo (com confirmação)
-const openModal = () => { $('modal').classList.remove('hidden'); $('mNo').focus(); };
+let modalYes = null;
+function openModal(title, text, noLabel, yesLabel, onYes) {
+  $('mTitle').textContent = title; $('mText').textContent = text;
+  $('mNo').textContent = noLabel; $('mYes').textContent = yesLabel; modalYes = onYes;
+  $('modal').classList.remove('hidden'); $('mNo').focus();
+}
 const closeModal = () => $('modal').classList.add('hidden');
-$('exitBtn').onclick = openModal;
 $('mNo').onclick = closeModal;
 $('modal').onclick = e => { if (e.target === $('modal')) closeModal(); };
-$('mYes').onclick = () => {
-  closeModal(); stopTimer();
+$('mYes').onclick = () => { closeModal(); if (modalYes) modalYes(); };
+$('exitBtn').onclick = () => openModal('Cancelar o jogo?', 'Perdes a pontuação desta partida e voltas à página inicial.', 'Continuar a jogar', 'Sair do jogo', exitGame);
+function exitGame() {
+  stopTimer();
   if (state) state.phase = 'cancelled';
   $('loading').classList.add('hidden'); $('final').classList.add('hidden');
   $('game').classList.add('hidden'); $('setup').classList.remove('hidden'); $('status').textContent = '';
-};
+  renderTop($('topSetup'), $('zone').value, null, true);
+}
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('modal').classList.contains('hidden')) return closeModal();
   if (!state || state.phase !== 'guess' || /INPUT|SELECT/.test(e.target.tagName)) return;
@@ -567,6 +591,11 @@ function showFinal() {
     tr.onclick = () => focusRound(r);
   });
   $('final').classList.remove('hidden');
+  const entry = {s:final, max, r:state.total, pct:frac, t:Date.now()};
+  const pos = recordGame(state.zone, entry);
+  $('fRecord').textContent = pos === 0 ? '🏆 Novo recorde!' : pos > 0 ? `Entraste no top 3 · ${pos + 1}.º lugar` : '';
+  $('fRecord').classList.toggle('hidden', pos < 0);
+  renderTop($('topFinal'), state.zone, entry.t, false);
   drawFinalMap();
   // Animação: estrelas enchem e o número sobe de 0 até à pontuação final
   const stars = $('fStars'), num = $('fNum'), pct = $('fPct');
@@ -586,6 +615,37 @@ function showFinal() {
   };
   requestAnimationFrame(step);
 }
+// ---------- Recordes: top 3 por zona (localStorage) ----------
+const loadTop = () => { try { return JSON.parse(store.get('wg_top') || '{}') || {}; } catch (e) { return {}; } };
+const saveTop = all => store.set('wg_top', JSON.stringify(all));
+// Regista o jogo e devolve a posição (0..2) no top 3, ou -1
+function recordGame(zone, entry) {
+  const all = loadTop(), list = (all[zone] || []).concat([entry]);
+  list.sort((a, b) => b.pct - a.pct || b.t - a.t);
+  all[zone] = list.slice(0, 3); saveTop(all);
+  return all[zone].indexOf(entry);
+}
+const fmtWhen = t => new Date(t).toLocaleString('pt-PT', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'});
+function zoneLabel(zone) {
+  const o = [...$('zone').options].find(x => x.value === zone);
+  return o ? o.textContent.replace(/\s*\(.*\)$/, '').replace(/^🌍\s*/, '') : zone;
+}
+function renderTop(el, zone, newT, withClear) {
+  const list = loadTop()[zone] || [];
+  const medals = ['🥇', '🥈', '🥉'];
+  const rows = list.map((e, i) => `<li class="${e.t === newT ? 'new' : ''}"><span>${medals[i]}</span>
+    <span><span class="pc">${Math.round(e.pct * 100)}%</span> · ${e.s.toLocaleString('pt-PT')} / ${e.max.toLocaleString('pt-PT')}
+    <div class="meta">${e.r} ${e.r === 1 ? 'ronda' : 'rondas'} · ${fmtWhen(e.t)}</div></span>
+    <span class="meta">${'★'.repeat(Math.round(e.pct * 5))}</span></li>`).join('');
+  el.innerHTML = `<h4><span>🏆 Top 3 · ${esc(zoneLabel(zone))}</span>${withClear && list.length ? '<button class="linkbtn" data-clear>Limpar</button>' : ''}</h4>` +
+    (list.length ? `<ol>${rows}</ol>` : '<div class="empty">Ainda sem jogos nesta zona.</div>');
+  const b = el.querySelector('[data-clear]');
+  if (b) b.onclick = () => openModal('Limpar recordes?', `Apaga o top 3 de "${zoneLabel(zone)}" neste navegador.`, 'Cancelar', 'Limpar', () => {
+    const all = loadTop(); delete all[zone]; saveTop(all); renderTop(el, zone, null, true);
+  });
+}
+$('zone').addEventListener('change', () => renderTop($('topSetup'), $('zone').value, null, true));
+
 // ---------- Mapa do resumo final ----------
 let fMap = null, fOverlays = [];
 const pin = (color, n) => ({
@@ -615,7 +675,7 @@ function focusRound(r) {
   $('fMap').scrollIntoView({behavior:'smooth', block:'center'});
 }
 $('again').onclick = () => newGame();
-$('toSetup').onclick = () => { $('game').classList.add('hidden'); $('setup').classList.remove('hidden'); $('status').textContent = ''; };
+$('toSetup').onclick = () => { $('game').classList.add('hidden'); $('setup').classList.remove('hidden'); $('status').textContent = ''; renderTop($('topSetup'), $('zone').value, null, true); };
 }
 </script>
 </body>
